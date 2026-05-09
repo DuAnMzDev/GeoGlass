@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GeoGlass | Pro Edition</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@100;200;300;400;500;600;700&display=swap');
+
+:root {
+  --white: rgba(255, 255, 255, 0.72);
+  --white-strong: rgba(255, 255, 255, 0.92);
+  --white-border: rgba(255, 255, 255, 0.55);
+  --text: #1a1a1f;
+  --text-2: #6b6b78;
+  --land: #eaeef3;
+  --r: 24px;
+  --font: 'Inter', sans-serif;
+  --green: #34c759;
+  --red: #ff3b30;
+  --amber: #ffcc00;
+  --baby-blue: #89CFF0;
+  --tennis-court-green: #4CAF50;
+  --ui-scale: 1; /* Added for scaling */
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { width: 100vw; height: 100vh; overflow: hidden; background: #d0d8e4; font-family: var(--font); color: var(--text); }
+
+#glow-layer { position: fixed; inset: 0; pointer-events: none; z-index: 999; box-shadow: inset 0 0 0 0px transparent; transition: box-shadow 0.6s ease; }
+.glow-green { box-shadow: inset 0 0 120px 30px rgba(76, 175, 80, 0.5) !important; }
+.glow-red { box-shadow: inset 0 0 120px 30px rgba(255, 59, 48, 0.5) !important; animation: pulse-red 1s infinite alternate; }
+
+@keyframes pulse-red {
+    from { box-shadow: inset 0 0 60px 10px rgba(255, 59, 48, 0.3); }
+    to { box-shadow: inset 0 0 140px 40px rgba(255, 59, 48, 0.6); }
+}
+
+#map-bg { position: fixed; inset: 0; z-index: 0; }
+svg { width: 100%; height: 100%; display: block; }
+.land { fill: var(--land); stroke: #c8d0dc; stroke-width: 0.5px; transition: stroke 0.3s; }
+.hard-mode-land { stroke: none !important; }
+
+.state-border { fill: none; stroke: #b0b8c4; stroke-width: 0.3px; stroke-dasharray: 2,2; pointer-events: none; }
+.map-label { font-size: 8px; font-weight: 600; fill: #8a94a3; pointer-events: none; text-anchor: middle; text-transform: uppercase; letter-spacing: 0.5px; }
+
+.glass {
+  background: var(--white);
+  border: 1px solid var(--white-border);
+  border-radius: var(--r);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.08);
+  backdrop-filter: blur(25px) saturate(1.2);
+  -webkit-backdrop-filter: blur(25px) saturate(1.2);
+}
+
+#hud-top { position: fixed; top: 20px; left: 0; width: 100%; display: flex; justify-content: space-between; align-items: flex-start; padding: 0 25px; z-index: 50; pointer-events: none; }
+.hud-left { display: flex; flex-direction: column; gap: 10px; pointer-events: auto; transform-origin: top left; transform: scale(var(--ui-scale)); }
+.hud-right { display: flex; flex-direction: column; gap: 10px; pointer-events: auto; transform-origin: top right; transform: scale(var(--ui-scale)); }
+
+.mission-card { 
+    position: absolute; left: 50%; transform: translateX(-50%) scale(var(--ui-scale));
+    display: flex; flex-direction: column; justify-content: center; align-items: center; 
+    pointer-events: auto; padding: 15px 40px; min-width: 250px; height: 115px; text-align: center;
+    transform-origin: top center;
+}
+
+#city-name { font-size: 24px; font-weight: 700; line-height: 1; }
+#country-name { font-size: 14px; font-weight: 300; color: var(--text-2); margin-top: 4px; }
+#hint-text { font-size: 10px; font-weight: 700; color: var(--amber); text-transform: uppercase; letter-spacing: 1px; margin-top: 5px; height: 0; opacity: 0; transition: 0.3s ease; overflow: hidden; }
+#hint-text.show { height: 14px; opacity: 1; }
+#timer { font-size: 11px; font-weight: 600; color: var(--text-2); margin-top: 8px; letter-spacing: 1px; }
+
+.hud-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 18px; border-radius: 50%; border: 1px solid var(--white-border); transition: 0.2s; background: var(--white); }
+.hud-btn:hover { background: white; transform: scale(1.05); }
+
+.stats-card { padding: 10px 15px; display: flex; flex-direction: column; gap: 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; width: 120px; }
+
+.screen { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; transition: 0.4s; background: rgba(208, 216, 228, 0.4); }
+.screen.off { opacity: 0; pointer-events: none; transform: translateY(20px); }
+
+.menu-card { width: 380px; overflow: hidden; padding: 0; position: relative; display: flex; flex-direction: column; transform: scale(var(--ui-scale)); }
+.logo-area { padding: 40px 20px; text-align: center; border-bottom: 1px solid rgba(255,255,255,0.3); width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.logo-area h1 { font-weight: 200; letter-spacing: 10px; font-size: 28px; margin-bottom: 5px; width: 100%; text-align: center; }
+
+.btn-list { padding: 20px; display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.btn {
+  width: 100%; padding: 16px; border-radius: 14px; border: 1px solid var(--white-border);
+  background: var(--white-strong); font-weight: 600; font-family: var(--font);
+  text-transform: uppercase; letter-spacing: 2px; font-size: 12px; cursor: pointer; transition: 0.2s;
+}
+.btn:hover { background: #fff; transform: translateY(-2px); }
+
+input[type=range] { width: 100%; accent-color: #333; filter: brightness(0.8); cursor: pointer; height: 6px; border-radius: 10px; -webkit-appearance: none; background: rgba(0,0,0,0.1); margin-top: 8px; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; background: #333; border-radius: 50%; }
+
+#confirm-wrap { position: fixed; z-index: 1000; pointer-events: none; transform: translate(-50%, -130%) scale(var(--ui-scale)); display: none; }
+#confirm-wrap.show { display: block; pointer-events: all; }
+#confirm-btn { background: var(--text); color: white; padding: 10px 24px; border-radius: 40px; border: none; font-weight: 600; font-size: 12px; cursor: pointer; }
+
+#result-pop { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%) translateY(250%) scale(var(--ui-scale)); transition: 0.6s; z-index: 200; width: 320px; padding: 24px; text-align: center; }
+#result-pop.show { transform: translateX(-50%) translateY(0) scale(var(--ui-scale)); }
+
+.target-dot { fill: var(--tennis-court-green); stroke: white; stroke-width: 2px; }
+.guess-dot-final { fill: var(--baby-blue); stroke: white; stroke-width: 2px; }
+.conn-line { stroke: var(--text); stroke-width: 2px; stroke-dasharray: 5; opacity: 0.7; }
+
+.ach-item { opacity: 0.4; transition: 0.3s; }
+.ach-item.unlocked { opacity: 1; border-left: 4px solid var(--green) !important; }
+#ach-toast {
+    position: fixed; top: -100px; left: 50%; transform: translateX(-50%) scale(var(--ui-scale));
+    padding: 12px 25px; z-index: 2000; transition: transform 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.5s;
+    font-size: 11px; font-weight: 800; letter-spacing: 1px; color: var(--text);
+    pointer-events: none; text-align: center;
+}
+#ach-toast.slide { transform: translateX(-50%) translateY(130px) scale(var(--ui-scale)); }
+#ach-list, #lb-list { max-height: 300px; overflow-y: auto; margin-bottom: 10px; padding-right: 10px; }
+#ach-list::-webkit-scrollbar, #lb-list::-webkit-scrollbar { width: 4px; }
+#ach-list::-webkit-scrollbar-thumb, #lb-list::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.1); border-radius: 10px; }
+</style>
+</head>
+<body onclick="tryPlayMusic(); resetInactivityTimer();">
+
+<div id="glow-layer"></div>
+<div id="map-bg"><svg id="svg"></svg></div>
+<div id="confirm-wrap"><button id="confirm-btn" onclick="submitGuess()">CONFIRM</button></div>
+
+<div id="ach-toast" class="glass">
+    <div style="font-size: 8px; color: var(--green); margin-bottom: 2px;">ACHIEVEMENT UNLOCKED</div>
+    <div id="ach-toast-name">Achievement!</div>
+</div>
+
+<div id="hud-top" style="display: none;">
+  <div class="hud-left">
+    <div class="glass stats-card">
+        <div style="display:flex; justify-content:space-between"><span>Round</span><span id="round-val">1/10</span></div>
+        <div style="display:flex; justify-content:space-between"><span>Score</span><span id="score-val">0</span></div>
+    </div>
+    <div style="display: flex; gap: 10px;">
+        <button class="glass hud-btn" onclick="resetToHome()">✕</button>
+        <button class="glass hud-btn" onclick="showSettings()">⚙</button>
+    </div>
+  </div>
+  <div class="glass mission-card">
+    <div id="city-name">City</div>
+    <div id="country-name">Country Name</div>
+    <div id="hint-text">Hint: North West</div>
+    <div id="timer">00:00</div>
+  </div>
+  <div class="hud-right"><button class="glass btn" onclick="useHint()" style="width: 100px; padding: 12px; font-size: 11px;">HINT</button></div>
+</div>
+
+<div class="screen" id="home">
+  <div class="glass menu-card">
+    <div style="position: absolute; top: 15px; left: 15px;"><button class="glass hud-btn" style="width:36px; height:36px; font-size:14px;" onclick="showAchievements()">🏆</button></div>
+    <div style="position: absolute; top: 15px; right: 15px;"><button class="glass hud-btn" style="width:36px; height:36px; font-size:14px;" onclick="showSettings()">⚙</button></div>
+    <div class="logo-area">
+        <h1>GEOGLASS</h1>
+        <p style="font-size: 10px; font-weight: 700; color: var(--text-2); letter-spacing: 3px;">EXPLORE THE WORLD</p>
+    </div>
+    <div class="btn-list">
+        <button class="btn" onclick="showDiff()">Singleplayer</button>
+        <button class="btn" onclick="showLeaderboard()" style="background: transparent;">Leaderboard</button>
+    </div>
+  </div>
+</div>
+
+<div class="screen off" id="diff">
+    <div class="glass menu-card">
+        <div class="logo-area"><h1>DIFFICULTY</h1></div>
+        <div class="btn-list">
+            <button class="btn" onclick="start('easy')" style="color: var(--green)">Easy</button>
+            <button class="btn" onclick="start('medium')" style="color: var(--amber)">Medium</button>
+            <button class="btn" onclick="start('hard')" style="color: var(--red)">Hard</button>
+            <button class="btn" onclick="showHome()" style="background:transparent">← Back</button>
+        </div>
+    </div>
+</div>
+
+<div class="screen off" id="game-over">
+    <div class="glass menu-card">
+        <div class="logo-area"><h1>FINISHED</h1><p id="final-score-text" style="font-weight:700; font-size:18px; margin-top:10px;">Score: 0</p><p id="avg-dist-text" style="font-size:11px; color:var(--text-2); margin-top:5px;">Avg Distance: 0 km</p></div>
+        <div class="btn-list"><button class="btn" onclick="resetToHome()">Main Menu</button></div>
+    </div>
+</div>
+
+<div class="screen off" id="settings-screen">
+    <div class="glass menu-card">
+        <div class="logo-area"><h1>SETTINGS</h1></div>
+        <div class="btn-list">
+            <div style="text-align: left;"><span style="font-size: 9px; font-weight: 800; color: var(--text-2);">MUSIC <span id="music-val">50%</span></span><input type="range" id="music-range" min="0" max="100" value="50"></div>
+            <div style="text-align: left;"><span style="font-size: 9px; font-weight: 800; color: var(--text-2);">SFX <span id="sfx-val">80%</span></span><input type="range" id="sfx-range" min="0" max="100" value="80"></div>
+            <button class="btn" onclick="confirmReset()" style="color: var(--red); background: transparent; border: none; margin-top: 10px;">Reset Progress</button>
+            <button class="btn" onclick="hideSettings()">Save & Close</button>
+        </div>
+    </div>
+</div>
+
+<div class="screen off" id="reset-confirm-screen">
+    <div class="glass menu-card">
+        <div class="logo-area"><h1>ARE YOU SURE?</h1><p style="font-size: 10px; color: var(--text-2); margin-top: 10px;">This will delete all scores and achievements.</p></div>
+        <div class="btn-list">
+            <button class="btn" onclick="performReset()" style="color: var(--red)">YES, RESET EVERYTHING</button>
+            <button class="btn" onclick="cancelReset()">NO, GO BACK</button>
+        </div>
+    </div>
+</div>
+
+<div class="screen off" id="leaderboard-screen">
+    <div class="glass menu-card">
+        <div class="logo-area"><h1>LEADERS</h1></div>
+        <div class="btn-list">
+            <div id="lb-list"></div>
+            <button class="btn" onclick="hideLeaderboard()">Close</button>
+        </div>
+    </div>
+</div>
+
+<div class="screen off" id="achievements-screen">
+    <div class="glass menu-card">
+        <div class="logo-area"><h1>ACHIEVEMENTS</h1></div>
+        <div class="btn-list">
+            <div id="ach-list"></div>
+            <button class="btn" onclick="hideAchievements()">Close</button>
+        </div>
+    </div>
+</div>
+
+<div class="glass" id="result-pop">
+    <div id="dist-text" style="font-size: 26px; font-weight: 200;">0 km</div>
+    <div id="pts-text" style="font-size: 12px; color: var(--text-2); margin-bottom: 20px;">+0 pts</div>
+    <button class="btn" id="next-btn" onclick="nextRound()">Next Round</button>
+</div>
+
+<audio id="bg-music" loop src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-17.mp3"></audio>
+<audio id="sfx-click" src="https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3"></audio>
+<audio id="sfx-win" src="https://assets.mixkit.co/active_storage/sfx/1435/1435-preview.mp3"></audio>
+<audio id="sfx-achieve" src="https://assets.mixkit.co/active_storage/sfx/2019/2019-preview.mp3"></audio>
+
+<script>
+// --- CORE GAME STATE ---
+let state = { score: 0, round: 1, timer: 60, interval: null, currentCity: null, lastClick: null, k: 1, t: [0,0], playedCities: [], totalDist: 0, difficulty: 'easy', hintUsed: false, roundDistances: [], isGlitch: false };
+
+const cities = [
+  {n: "Zagreb", c: "Croatia", lat: 45.8, lng: 16.0, h: "Europe - SE"}, {n: "Split", c: "Croatia", lat: 43.5, lng: 16.4, h: "Europe - SE"},
+  {n: "Sarajevo", c: "BiH", lat: 43.8, lng: 18.4, h: "Europe - SE"}, {n: "Belgrade", c: "Serbia", lat: 44.8, lng: 20.5, h: "Europe - SE"},
+  {n: "Ljubljana", c: "Slovenia", lat: 46.0, lng: 14.5, h: "Europe - SE"}, {n: "Skopje", c: "N. Macedonia", lat: 42.0, lng: 21.4, h: "Europe - SE"},
+  {n: "Podgorica", c: "Montenegro", lat: 42.4, lng: 19.3, h: "Europe - SE"}, {n: "Tirana", c: "Albania", lat: 41.3, lng: 19.8, h: "Europe - SE"},
+  {n: "Prishtina", c: "Kosovo", lat: 42.6, lng: 21.1, h: "Europe - SE"}, {n: "London", c: "UK", lat: 51.5, lng: -0.1, h: "Europe - West"},
+  {n: "Paris", c: "France", lat: 48.8, lng: 2.3, h: "Europe - West"}, {n: "Berlin", c: "Germany", lat: 52.5, lng: 13.4, h: "Europe - Central"},
+  {n: "Rome", c: "Italy", lat: 41.9, lng: 12.5, h: "Europe - South"}, {n: "Madrid", c: "Spain", lat: 40.4, lng: -3.7, h: "Europe - SW"},
+  {n: "Vienna", c: "Austria", lat: 48.2, lng: 16.3, h: "Europe - Central"}, {n: "Prague", c: "Czechia", lat: 50.0, lng: 14.4, h: "Europe - Central"},
+  {n: "Warsaw", c: "Poland", lat: 52.2, lng: 21.0, h: "Europe - Central"}, {n: "Budapest", c: "Hungary", lat: 47.4, lng: 19.0, h: "Europe - Central"},
+  {n: "Lisbon", c: "Portugal", lat: 38.7, lng: -9.1, h: "Europe - SW"}, {n: "Brussels", c: "Belgium", lat: 50.8, lng: 4.3, h: "Europe - West"},
+  {n: "Amsterdam", c: "Netherlands", lat: 52.3, lng: 4.9, h: "Europe - West"}, {n: "Copenhagen", c: "Denmark", lat: 55.6, lng: 12.5, h: "Europe - North"},
+  {n: "Stockholm", c: "Sweden", lat: 59.3, lng: 18.0, h: "Europe - North"}, {n: "Oslo", c: "Norway", lat: 59.9, lng: 10.7, h: "Europe - North"},
+  {n: "Helsinki", c: "Finland", lat: 60.1, lng: 24.9, h: "Europe - North"}, {n: "Dublin", c: "Ireland", lat: 53.3, lng: -6.2, h: "Europe - West"},
+  {n: "Reykjavik", c: "Iceland", lat: 64.1, lng: -21.9, h: "North Atlantic"}, {n: "Athens", c: "Greece", lat: 37.9, lng: 23.7, h: "Europe - SE"},
+  {n: "Kyiv", c: "Ukraine", lat: 50.4, lng: 30.5, h: "Europe - East"}, {n: "Bucharest", c: "Romania", lat: 44.4, lng: 26.1, h: "Europe - East"},
+  {n: "Sofia", c: "Bulgaria", lat: 42.7, lng: 23.3, h: "Europe - East"}, {n: "Bratislava", c: "Slovakia", lat: 48.1, lng: 17.1, h: "Europe - Central"},
+  {n: "Tallinn", c: "Estonia", lat: 59.4, lng: 24.7, h: "Europe - North"}, {n: "Riga", c: "Latvia", lat: 56.9, lng: 24.1, h: "Europe - North"},
+  {n: "Vilnius", c: "Lithuania", lat: 54.6, lng: 25.2, h: "Europe - North"}, {n: "Bern", c: "Switzerland", lat: 46.9, lng: 7.4, h: "Europe - Central"},
+  {n: "Luxembourg City", c: "Luxembourg", lat: 49.6, lng: 6.1, h: "Europe - West"}, {n: "Monaco", c: "Monaco", lat: 43.7, lng: 7.4, h: "Europe - South"},
+  {n: "Valletta", c: "Malta", lat: 35.9, lng: 14.5, h: "Europe - South"}, {n: "Andorra la Vella", c: "Andorra", lat: 42.5, lng: 1.5, h: "Europe - SW"},
+  {n: "San Marino", c: "San Marino", lat: 43.9, lng: 12.4, h: "Europe - South"}, {n: "Vatican City", c: "Vatican City", lat: 41.9, lng: 12.4, h: "Europe - South"},
+  {n: "Minsk", c: "Belarus", lat: 53.9, lng: 27.5, h: "Europe - East"}, {n: "Chisinau", c: "Moldova", lat: 47.0, lng: 28.8, h: "Europe - East"},
+  {n: "Munich", c: "Germany", lat: 48.1, lng: 11.5, h: "Europe - Central"}, {n: "Milan", c: "Italy", lat: 45.4, lng: 9.1, h: "Europe - South"},
+  {n: "Barcelona", c: "Spain", lat: 41.3, lng: 2.1, h: "Europe - SW"}, {n: "Istanbul", c: "Turkey", lat: 41.0, lng: 28.9, h: "Europe/Asia"},
+  {n: "Montgomery", c: "USA (AL)", lat: 32.3, lng: -86.3, h: "North America"}, {n: "Juneau", c: "USA (AK)", lat: 58.3, lng: -134.4, h: "North America"},
+  {n: "Phoenix", c: "USA (AZ)", lat: 33.4, lng: -112.0, h: "North America"}, {n: "Little Rock", c: "USA (AR)", lat: 34.7, lng: -92.3, h: "North America"},
+  {n: "Sacramento", c: "USA (CA)", lat: 38.5, lng: -121.4, h: "North America"}, {n: "Denver", c: "USA (CO)", lat: 39.7, lng: -104.9, h: "North America"},
+  {n: "Hartford", c: "USA (CT)", lat: 41.7, lng: -72.6, h: "North America"}, {n: "Dover", c: "USA (DE)", lat: 39.1, lng: -75.5, h: "North America"},
+  {n: "Tallahassee", c: "USA (FL)", lat: 30.4, lng: -84.2, h: "North America"}, {n: "Atlanta", c: "USA (GA)", lat: 33.7, lng: -84.3, h: "North America"},
+  {n: "Honolulu", c: "USA (HI)", lat: 21.3, lng: -157.8, h: "North America"}, {n: "Boise", c: "USA (ID)", lat: 43.6, lng: -116.2, h: "North America"},
+  {n: "Springfield", c: "USA (IL)", lat: 39.7, lng: -89.6, h: "North America"}, {n: "Indianapolis", c: "USA (IN)", lat: 39.7, lng: -86.1, h: "North America"},
+  {n: "Des Moines", c: "USA (IA)", lat: 41.6, lng: -93.6, h: "North America"}, {n: "Topeka", c: "USA (KS)", lat: 39.0, lng: -95.6, h: "North America"},
+  {n: "Frankfort", c: "USA (KY)", lat: 38.1, lng: -84.8, h: "North America"}, {n: "Baton Rouge", c: "USA (LA)", lat: 30.4, lng: -91.1, h: "North America"},
+  {n: "Augusta", c: "USA (ME)", lat: 44.3, lng: -69.7, h: "North America"}, {n: "Annapolis", c: "USA (MD)", lat: 38.9, lng: -76.4, h: "North America"},
+  {n: "Boston", c: "USA (MA)", lat: 42.3, lng: -71.0, h: "North America"}, {n: "Lansing", c: "USA (MI)", lat: 42.7, lng: -84.5, h: "North America"},
+  {n: "Saint Paul", c: "USA (MN)", lat: 44.9, lng: -93.0, h: "North America"}, {n: "Jackson", c: "USA (MS)", lat: 32.2, lng: -90.1, h: "North America"},
+  {n: "Jefferson City", c: "USA (MO)", lat: 38.5, lng: -92.1, h: "North America"}, {n: "Helena", c: "USA (MT)", lat: 46.5, lng: -112.0, h: "North America"},
+  {n: "Lincoln", c: "USA (NE)", lat: 40.8, lng: -96.7, h: "North America"}, {n: "Carson City", c: "USA (NV)", lat: 39.1, lng: -119.7, h: "North America"},
+  {n: "Concord", c: "USA (NH)", lat: 43.2, lng: -71.5, h: "North America"}, {n: "Trenton", c: "USA (NJ)", lat: 40.2, lng: -74.7, h: "North America"},
+  {n: "Santa Fe", c: "USA (NM)", lat: 35.6, lng: -105.9, h: "North America"}, {n: "Albany", c: "USA (NY)", lat: 42.6, lng: -73.7, h: "North America"},
+  {n: "Raleigh", c: "USA (NC)", lat: 35.7, lng: -78.6, h: "North America"}, {n: "Bismarck", c: "USA (ND)", lat: 46.8, lng: -100.7, h: "North America"},
+  {n: "Columbus", c: "USA (OH)", lat: 39.9, lng: -83.0, h: "North America"}, {n: "Oklahoma City", c: "USA (OK)", lat: 35.4, lng: -97.5, h: "North America"},
+  {n: "Salem", c: "USA (OR)", lat: 44.9, lng: -123.0, h: "North America"}, {n: "Harrisburg", c: "USA (PA)", lat: 40.2, lng: -76.8, h: "North America"},
+  {n: "Providence", c: "USA (RI)", lat: 41.8, lng: -71.4, h: "North America"}, {n: "Columbia", c: "USA (SC)", lat: 34.0, lng: -81.0, h: "North America"},
+  {n: "Pierre", c: "USA (SD)", lat: 44.3, lng: -100.3, h: "North America"}, {n: "Nashville", c: "USA (TN)", lat: 36.1, lng: -86.7, h: "North America"},
+  {n: "Austin", c: "USA (TX)", lat: 30.2, lng: -97.7, h: "North America"}, {n: "Salt Lake City", c: "USA (UT)", lat: 40.7, lng: -111.8, h: "North America"},
+  {n: "Montpelier", c: "USA (VT)", lat: 44.2, lng: -72.5, h: "North America"}, {n: "Richmond", c: "USA (VA)", lat: 37.5, lng: -77.4, h: "North America"},
+  {n: "Olympia", c: "USA (WA)", lat: 47.0, lng: -122.9, h: "North America"}, {n: "Charleston", c: "USA (WV)", lat: 38.3, lng: -81.6, h: "North America"},
+  {n: "Madison", c: "USA (WI)", lat: 43.0, lng: -89.4, h: "North America"}, {n: "Cheyenne", c: "USA (WY)", lat: 41.1, lng: -104.8, h: "North America"},
+  {n: "New York", c: "USA", lat: 40.7, lng: -74.0, h: "North America"}, {n: "Los Angeles", c: "USA", lat: 34.0, lng: -118.2, h: "North America"},
+  {n: "Ottawa", c: "Canada", lat: 45.4, lng: -75.6, h: "North America"}, {n: "Toronto", c: "Canada (ON)", lat: 43.6, lng: -79.3, h: "North America"},
+  {n: "Quebec City", c: "Canada (QC)", lat: 46.8, lng: -71.2, h: "North America"}, {n: "Victoria", c: "Canada (BC)", lat: 48.4, lng: -123.3, h: "North America"},
+  {n: "Edmonton", c: "Canada (AB)", lat: 53.5, lng: -113.4, h: "North America"}, {n: "Winnipeg", c: "Canada (MB)", lat: 49.8, lng: -97.1, h: "North America"},
+  {n: "Halifax", c: "Canada (NS)", lat: 44.6, lng: -63.5, h: "North America"},
+  {n: "Tokyo", c: "Japan", lat: 35.6, lng: 139.6, h: "Asia - East"}, {n: "Sydney", c: "Australia", lat: -33.8, lng: 151.2, h: "Oceania"},
+  {n: "Melbourne", c: "Australia", lat: -37.8, lng: 144.9, h: "Oceania"}, {n: "Beijing", c: "China", lat: 39.9, lng: 116.4, h: "Asia - East"},
+  {n: "Shanghai", c: "China", lat: 31.2, lng: 121.4, h: "Asia - East"}, {n: "Seoul", c: "S. Korea", lat: 37.5, lng: 126.9, h: "Asia - East"},
+  {n: "Bangkok", c: "Thailand", lat: 13.7, lng: 100.5, h: "Asia - SE"}, {n: "Singapore", c: "Singapore", lat: 1.3, lng: 103.8, h: "Asia - SE"},
+  {n: "Jakarta", c: "Indonesia", lat: -6.2, lng: 106.8, h: "Asia - SE"}, {n: "Manila", c: "Philippines", lat: 14.5, lng: 120.9, h: "Asia - SE"},
+  {n: "New Delhi", c: "India", lat: 28.6, lng: 77.2, h: "Asia - South"}, {n: "Mumbai", c: "India", lat: 19.0, lng: 72.8, h: "Asia - South"},
+  {n: "Cairo", c: "Egypt", lat: 30.0, lng: 31.2, h: "Africa - North"}, {n: "Lagos", c: "Nigeria", lat: 6.5, lng: 3.3, h: "Africa - West"},
+  {n: "Nairobi", c: "Kenya", lat: -1.2, lng: 36.8, h: "Africa - East"}, {n: "Cape Town", c: "S. Africa", lat: -33.9, lng: 18.4, h: "Africa - South"},
+  {n: "Johannesburg", c: "S. Africa", lat: -26.2, lng: 28.0, h: "Africa - South"}, {n: "Rio de Janeiro", c: "Brazil", lat: -22.9, lng: -43.1, h: "S. America"},
+  {n: "Sao Paulo", c: "Brazil", lat: -23.5, lng: -46.6, h: "S. America"}, {n: "Buenos Aires", c: "Argentina", lat: -34.6, lng: -58.3, h: "S. America"},
+  {n: "Santiago", c: "Chile", lat: -33.4, lng: -70.6, h: "S. America"}, {n: "Lima", c: "Peru", lat: -12.0, lng: -77.0, h: "S. America"},
+  {n: "Bogota", c: "Colombia", lat: 4.6, lng: -74.0, h: "S. America"}, {n: "Mexico City", c: "Mexico", lat: 19.4, lng: -99.1, h: "North America"},
+  {n: "Dubai", c: "UAE", lat: 25.2, lng: 55.2, h: "Asia - West"}, {n: "Riyadh", c: "Saudi Arabia", lat: 24.7, lng: 46.6, h: "Asia - West"},
+  {n: "Tehran", c: "Iran", lat: 35.6, lng: 51.3, h: "Asia - West"}, {n: "Moscow", c: "Russia", lat: 55.7, lng: 37.6, h: "Europe - East"},
+  {n: "Canberra", c: "Australia", lat: -35.2, lng: 149.1, h: "Oceania"}, {n: "Wellington", c: "New Zealand", lat: -41.2, lng: 174.7, h: "Oceania"},
+  {n: "Auckland", c: "New Zealand", lat: -36.8, lng: 174.7, h: "Oceania"}, {n: "Casablanca", c: "Morocco", lat: 33.5, lng: -7.5, h: "Africa - NW"},
+  {n: "Addis Ababa", c: "Ethiopia", lat: 9.0, lng: 38.7, h: "Africa - East"}, {n: "Dakar", c: "Senegal", lat: 14.7, lng: -17.4, h: "Africa - West"},
+  {n: "Algiers", c: "Algeria", lat: 36.7, lng: 3.0, h: "Africa - North"}, {n: "Tunis", c: "Tunisia", lat: 36.8, lng: 10.1, h: "Africa - North"},
+  {n: "Perth", c: "Australia", lat: -31.9, lng: 115.8, h: "Oceania"}, {n: "Brisbane", c: "Australia", lat: -27.4, lng: 153.0, h: "Oceania"},
+  {n: "Caracas", c: "Venezuela", lat: 10.4, lng: -66.9, h: "S. America"}, {n: "Quito", c: "Ecuador", lat: -0.1, lng: -78.4, h: "S. America"}
+];
+
+const achievementData = [
+    {id: 'welcome', title: 'Welcome', desc: 'First time opening the site'},
+    {id: 'guesser', title: 'Guesser', desc: 'Take your first guess'},
+    {id: 'take_it_up', title: 'Take it up a notch', desc: 'Play your first round of hard mode'},
+    {id: 'still_there', title: 'Are you still there?', desc: 'Do nothing for 10 minutes'},
+    {id: 'grinder', title: 'The Grinder', desc: 'Correctly guess every city available'},
+    {id: 'breaker', title: 'The Breaker', desc: 'Glitch the game by guessing out of bounds'},
+    {id: 'nerd', title: 'The Nerd', desc: 'All 10 guesses under 100km radius'},
+    {id: 'dummy', title: 'The Dummy', desc: 'All 10 guesses over 500km radius'},
+    {id: 'score10', title: 'Geo Scout', desc: 'Reach over 10,000 points'},
+    {id: 'score25', title: 'Geo Pro', desc: 'Reach over 25,000 points'},
+    {id: 'score40', title: 'Geo Legend', desc: 'Reach over 40,000 points'},
+    {id: 'score50', title: 'Geo God', desc: 'Reach over 50,000 points'},
+    {id: 'dist500', title: 'A Guess', desc: 'Guess within 500km from target'},
+    {id: 'dist100', title: 'A Good Guess', desc: 'Guess within 100km from target'},
+    {id: 'dist10', title: 'A Great Guess', desc: 'Guess within 10km from target'},
+    {id: 'perfection', title: 'Perfection', desc: 'Guess less than 5km from target'},
+    {id: 'serious', title: 'Are we serious?', desc: 'Finish a round with 0 points'}
+];
+
+// --- MAP RENDER LOGIC ---
+const projection = d3.geoNaturalEarth1().scale(160).translate([window.innerWidth/2, window.innerHeight/2 + 50]);
+const svg = d3.select("#svg"), g = svg.append("g");
+const pathGenerator = d3.geoPath().projection(projection);
+
+function handleResize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    // UI Scaling logic added here
+    let scale = Math.max(0.6, Math.min(1, w / 1200, h / 800));
+    document.documentElement.style.setProperty('--ui-scale', scale);
+    
+    projection.translate([w/2, h/2 + 50]);
+    g.selectAll("path").attr("d", pathGenerator);
+    g.selectAll(".map-label").attr("transform", d => `translate(${pathGenerator.centroid(d)})`);
+}
+window.addEventListener('resize', handleResize);
+
+const zoom = d3.zoom().scaleExtent([1, 40]).on("zoom", (e) => {
+  state.k = e.transform.k; state.t = [e.transform.x, e.transform.y];
+  g.attr("transform", e.transform);
+  g.selectAll(".target-dot, .guess-dot-final, .temp-dot").attr("r", 7/state.k);
+  g.selectAll(".land, .conn-line").style("stroke-width", 0.5/state.k);
+  g.selectAll(".state-border").style("stroke-width", 0.3/state.k);
+  g.selectAll(".map-label").style("font-size", (8 / Math.pow(state.k, 0.8)) + "px");
+});
+svg.call(zoom);
+
+Promise.all([
+    d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json"),
+    d3.json("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json"),
+    d3.json("https://raw.githubusercontent.com/codeforgermany/click_that_hood/master/public/data/canada.geojson")
+]).then(([worldData, usData, caData]) => {
+  const countries = topojson.feature(worldData, worldData.objects.countries).features;
+  g.selectAll(".land").data(countries).enter().append("path").attr("class", "land").attr("d", pathGenerator);
+
+  const usStates = topojson.feature(usData, usData.objects.states).features;
+  g.selectAll(".us-state").data(usStates).enter().append("path").attr("class", "state-border").attr("d", pathGenerator);
+  
+  g.selectAll(".ca-state").data(caData.features).enter().append("path").attr("class", "state-border").attr("d", pathGenerator);
+
+  const labelsG = g.append("g").attr("id", "labels-layer").style("opacity", 0);
+  
+  labelsG.selectAll(".country-label")
+    .data(countries).enter().append("text")
+    .attr("class", "map-label country-label")
+    .attr("transform", d => `translate(${pathGenerator.centroid(d)})`)
+    .text(d => d.properties.name === "United States of America" ? "USA" : d.properties.name);
+
+  const usPostal = {"Alabama":"AL","Alaska":"AK","Arizona":"AZ","Arkansas":"AR","California":"CA","Colorado":"CO","Connecticut":"CT","Delaware":"DE","Florida":"FL","Georgia":"GA","Hawaii":"HI","Idaho":"ID","Illinois":"IL","Indiana":"IN","Iowa":"IA","Kansas":"KS","Kentucky":"KY","Louisiana":"LA","Maine":"ME","Maryland":"MD","Massachusetts":"MA","Michigan":"MI","Minnesota":"MN","Mississippi":"MS","Missouri":"MO","Montana":"MT","Nebraska":"NE","Nevada":"NV","New Hampshire":"NH","New Jersey":"NJ","New Mexico":"NM","New York":"NY","North Carolina":"NC","North Dakota":"ND","Ohio":"OH","Oklahoma":"OK","Oregon":"OR","Pennsylvania":"PA","Rhode Island":"RI","South Carolina":"SC","South Dakota":"SD","Tennessee":"TN","Texas":"TX","Utah":"UT","Vermont":"VT","Virginia":"VA","Washington":"WA","West Virginia":"WV","Wisconsin":"WI","Wyoming":"WY"};
+  labelsG.selectAll(".us-label").data(usStates).enter().append("text").attr("class", "map-label state-label").attr("transform", d => `translate(${pathGenerator.centroid(d)})`).text(d => usPostal[d.properties.name] || "");
+
+  const caPostal = {"Ontario":"ON","Quebec":"QC","Nova Scotia":"NS","New Brunswick":"NB","Manitoba":"MB","British Columbia":"BC","Prince Edward Island":"PE","Saskatchewan":"SK","Alberta":"AB","Newfoundland and Labrador":"NL"};
+  labelsG.selectAll(".ca-label").data(caData.features).enter().append("text").attr("class", "map-label state-label").attr("transform", d => `translate(${pathGenerator.centroid(d)})`).text(d => caPostal[d.properties.name] || "");
+  
+  handleResize(); // Trigger resize logic once map is loaded
+});
+
+// --- UI LOGIC ---
+function unlockAchievement(id) {
+    let unlocked = JSON.parse(localStorage.getItem('geo_achievements') || "[]");
+    if(!unlocked.includes(id)) {
+        unlocked.push(id);
+        localStorage.setItem('geo_achievements', JSON.stringify(unlocked));
+        const ach = achievementData.find(a => a.id === id);
+        if(!ach) return;
+        const toast = document.getElementById('ach-toast');
+        document.getElementById('ach-toast-name').innerText = ach.title;
+        toast.classList.add('slide');
+        sfx('sfx-achieve');
+        setTimeout(() => { toast.classList.remove('slide'); }, 5000);
+    }
+}
+
+let inactivityTimer;
+function resetInactivityTimer() {
+    clearTimeout(inactivityTimer);
+    inactivityTimer = setTimeout(() => unlockAchievement('still_there'), 600000); 
+}
+
+const music = document.getElementById('bg-music');
+const sfxRange = document.getElementById('sfx-range');
+const musicRange = document.getElementById('music-range');
+
+function tryPlayMusic() { if(music.paused) { music.volume = musicRange.value/100; music.play().catch(()=>{}); } }
+musicRange.oninput = function() { music.volume = this.value/100; document.getElementById('music-val').innerText = this.value+"%"; };
+sfxRange.oninput = function() { document.getElementById('sfx-val').innerText = this.value+"%"; };
+
+function sfx(id) { let a = document.getElementById(id); a.volume = sfxRange.value/100; a.currentTime = 0; a.play().catch(()=>{}); }
+
+function showSettings() { sfx('sfx-click'); document.getElementById('settings-screen').classList.remove('off'); }
+function hideSettings() { sfx('sfx-click'); document.getElementById('settings-screen').classList.add('off'); }
+function showDiff() { sfx('sfx-click'); document.getElementById('home').classList.add('off'); document.getElementById('diff').classList.remove('off'); }
+function showHome() { sfx('sfx-click'); document.getElementById('diff').classList.add('off'); document.getElementById('home').classList.remove('off'); }
+function confirmReset() { document.getElementById('settings-screen').classList.add('off'); document.getElementById('reset-confirm-screen').classList.remove('off'); }
+function cancelReset() { document.getElementById('reset-confirm-screen').classList.add('off'); document.getElementById('settings-screen').classList.remove('off'); }
+function performReset() { localStorage.clear(); location.reload(); }
+
+function showAchievements() {
+    sfx('sfx-click');
+    const list = document.getElementById('ach-list');
+    const unlocked = JSON.parse(localStorage.getItem('geo_achievements') || "[]");
+    list.innerHTML = "";
+    achievementData.forEach(ach => {
+        const isUnlocked = unlocked.includes(ach.id);
+        list.innerHTML += `<div class="glass ach-item ${isUnlocked ? 'unlocked' : ''}" style="margin-bottom:8px; padding:12px; border-radius:12px; font-size:11px;">
+            <span style="font-weight:700;">${ach.title} ${isUnlocked ? '✓' : ''}</span><br>
+            <span style="font-size:9px; color:var(--text-2);">${isUnlocked ? ach.desc : '???'}</span>
+        </div>`;
+    });
+    document.getElementById('achievements-screen').classList.remove('off');
+}
+function hideAchievements() { sfx('sfx-click'); document.getElementById('achievements-screen').classList.add('off'); }
+
+function resetToHome() {
+  sfx('sfx-click'); clearInterval(state.interval);
+  document.querySelectorAll('.screen').forEach(s => s.classList.add('off'));
+  document.getElementById('home').classList.remove('off');
+  document.getElementById('hud-top').style.display = 'none';
+  document.getElementById('result-pop').classList.remove('show');
+  document.getElementById('confirm-wrap').classList.remove('show');
+  document.getElementById('glow-layer').className = '';
+  d3.select("#labels-layer").style("opacity", 0);
+  g.selectAll(".land").classed("hard-mode-land", false);
+  g.selectAll(".state-border").style("display", "block");
+  g.selectAll(".temp-dot, .target-dot, .conn-line, .guess-dot-final").remove();
+  svg.transition().duration(1000).call(zoom.transform, d3.zoomIdentity);
+}
+
+function start(mode) {
+  sfx('sfx-click'); state.difficulty = mode; state.score = 0; state.round = 1; state.playedCities = []; state.totalDist = 0; state.roundDistances = []; state.isGlitch = false;
+  
+  if(mode === 'hard') {
+      d3.select("#labels-layer").style("opacity", 0);
+      g.selectAll(".land").classed("hard-mode-land", true);
+      g.selectAll(".state-border").style("display", "none");
+      unlockAchievement('take_it_up');
+  } else if(mode === 'easy') {
+      d3.select("#labels-layer").style("opacity", 1);
+      g.selectAll(".land").classed("hard-mode-land", false);
+      g.selectAll(".state-border").style("display", "block");
+  } else {
+      d3.select("#labels-layer").style("opacity", 0);
+      g.selectAll(".land").classed("hard-mode-land", false);
+      g.selectAll(".state-border").style("display", "block");
+  }
+
+  document.getElementById('home').classList.add('off');
+  document.getElementById('diff').classList.add('off');
+  document.getElementById('hud-top').style.display = 'flex';
+  nextRound();
+}
+
+function nextRound() {
+  if(state.round > 10) { endGame(); return; }
+  state.hintUsed = false;
+  document.getElementById('result-pop').classList.remove('show');
+  document.getElementById('confirm-wrap').classList.remove('show');
+  document.getElementById('hint-text').classList.remove('show');
+  document.getElementById('glow-layer').className = '';
+  g.selectAll(".temp-dot, .target-dot, .conn-line, .guess-dot-final").remove();
+  state.lastClick = null;
+  state.isGlitch = false;
+
+  let pool = cities.filter(c => !state.playedCities.includes(c.n));
+  state.currentCity = pool[Math.floor(Math.random()*pool.length)];
+  state.playedCities.push(state.currentCity.n);
+
+  document.getElementById('city-name').innerText = state.currentCity.n;
+  document.getElementById('country-name').innerText = state.difficulty === 'hard' ? "" : state.currentCity.c;
+  document.getElementById('round-val').innerText = `${state.round}/10`;
+  
+  if(state.difficulty === 'easy') state.timer = 300;
+  else if(state.difficulty === 'hard') state.timer = 60;
+  else state.timer = 180;
+  
+  clearInterval(state.interval);
+  state.interval = setInterval(() => { state.timer--; updateTimerUI(); if(state.timer <= 0) submitGuess(); }, 1000);
+
+  svg.on("click", (e) => {
+    const [mx, my] = d3.pointer(e);
+    const px = (mx - state.t[0]) / state.k, py = (my - state.t[1]) / state.k;
+    state.lastClick = projection.invert([px, py]);
+    if(!state.lastClick || Math.abs(state.lastClick[0]) > 180 || Math.abs(state.lastClick[1]) > 90) {
+        state.isGlitch = true;
+        unlockAchievement('breaker');
+    }
+    const conf = document.getElementById('confirm-wrap');
+    conf.style.left = mx + "px"; conf.style.top = my + "px"; conf.classList.add('show');
+    g.selectAll(".temp-dot").remove();
+    g.append("circle").attr("class", "temp-dot").attr("cx", px).attr("cy", py).attr("r", 7/state.k).attr("fill", "rgba(0,0,0,0.4)");
+  });
+}
+
+function updateTimerUI() {
+  const m = Math.floor(state.timer / 60), s = state.timer % 60;
+  document.getElementById('timer').innerText = `${m}:${s.toString().padStart(2,'0')}`;
+  if (state.timer <= 10 && state.timer > 0) { document.getElementById('glow-layer').className = 'glow-red'; } else if (state.timer > 10) { document.getElementById('glow-layer').className = ''; }
+}
+
+function useHint() { sfx('sfx-click'); state.hintUsed = true; const ht = document.getElementById('hint-text'); ht.innerText = `Region: ${state.currentCity.h}`; ht.classList.add('show'); }
+
+function submitGuess() {
+  if(state.lastClick) unlockAchievement('guesser');
+  let allTimeCities = JSON.parse(localStorage.getItem('geo_all_cities') || "[]");
+  if(!allTimeCities.includes(state.currentCity.n)) {
+      allTimeCities.push(state.currentCity.n);
+      localStorage.setItem('geo_all_cities', JSON.stringify(allTimeCities));
+      if(allTimeCities.length >= cities.length) unlockAchievement('grinder');
+  }
+
+  clearInterval(state.interval); svg.on("click", null);
+  document.getElementById('confirm-wrap').classList.remove('show'); sfx('sfx-win');
+  const target = [state.currentCity.lng, state.currentCity.lat];
+  let dist = 20000; let pts = 0;
+
+  if(state.isGlitch) { dist = 99999; pts = 0; } 
+  else if(state.lastClick) {
+    dist = d3.geoDistance(state.lastClick, target) * 6371;
+    if(dist < 5) unlockAchievement('perfection');
+    if(dist < 10) unlockAchievement('dist10');
+    if(dist < 100) unlockAchievement('dist100');
+    if(dist < 500) unlockAchievement('dist500');
+
+    pts = Math.max(0, Math.round(5000 * Math.exp(-dist/1500)));
+    if(state.hintUsed) pts = Math.round(pts/2);
+    state.totalDist += dist;
+    state.roundDistances.push(dist);
+    const tPos = projection(target), gPos = projection(state.lastClick);
+    g.append("line").attr("class", "conn-line").attr("x1", gPos[0]).attr("y1", gPos[1]).attr("x2", tPos[0]).attr("y2", tPos[1]);
+    g.append("circle").attr("class", "guess-dot-final").attr("cx", gPos[0]).attr("cy", gPos[1]).attr("r", 7/state.k);
+    g.append("circle").attr("class", "target-dot").attr("cx", tPos[0]).attr("cy", tPos[1]).attr("r", 7/state.k);
+    svg.transition().duration(1200).call(zoom.transform, d3.zoomIdentity.translate(window.innerWidth/2, window.innerHeight/2).scale(4).translate(-(tPos[0]+gPos[0])/2, -(tPos[1]+gPos[1])/2));
+    document.getElementById('glow-layer').className = dist < 1200 ? 'glow-green' : 'glow-red';
+  }
+  
+  if(pts === 0) unlockAchievement('serious');
+  state.score += pts;
+  document.getElementById('score-val').innerText = state.score;
+  document.getElementById('dist-text').innerText = state.isGlitch ? "NULL" : (state.lastClick ? Math.round(dist) + " km" : "No Guess");
+  document.getElementById('pts-text').innerText = `+${pts} pts`;
+  document.getElementById('result-pop').classList.add('show');
+  state.round++;
+}
+
+function endGame() { 
+    document.getElementById('hud-top').style.display = 'none'; 
+    document.getElementById('final-score-text').innerText = `Score: ${state.score}`; 
+    document.getElementById('avg-dist-text').innerText = `Avg Distance: ${Math.round(state.totalDist/10)} km`;
+    document.getElementById('game-over').classList.remove('off'); 
+    if(state.roundDistances.length === 10) {
+        if(state.roundDistances.every(d => d < 100)) unlockAchievement('nerd');
+        if(state.roundDistances.every(d => d > 500)) unlockAchievement('dummy');
+    }
+    if(state.score >= 50000) unlockAchievement('score50');
+    if(state.score >= 40000) unlockAchievement('score40');
+    if(state.score >= 25000) unlockAchievement('score25');
+    if(state.score >= 10000) unlockAchievement('score10');
+    saveScore(state.score);
+}
+
+function saveScore(s) { 
+  let logs = JSON.parse(localStorage.getItem('geo_scores') || "[]");
+  const fullDate = new Date().toLocaleString('hr-HR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  logs.push({score: s, date: fullDate});
+  localStorage.setItem('geo_scores', JSON.stringify(logs));
+}
+
+function showLeaderboard() {
+  sfx('sfx-click');
+  const list = document.getElementById('lb-list');
+  const logs = JSON.parse(localStorage.getItem('geo_scores') || "[]");
+  list.innerHTML = logs.length ? "" : "<p style='text-align:center; padding:20px; font-size:12px;'>No records yet.</p>";
+  logs.sort((a,b) => b.score - a.score).slice(0,5).forEach((item, i) => {
+    list.innerHTML += `<div class="glass" style="margin-bottom:8px; padding:12px; display:flex; justify-content:space-between; align-items:center; border-radius:12px; font-size:11px;">
+        <span>#${i+1} <b>${item.score}</b> pts</span>
+        <span style="font-size:8px; color:var(--text-2);">${item.date}</span>
+    </div>`;
+  });
+  document.getElementById('leaderboard-screen').classList.remove('off');
+}
+function hideLeaderboard() { sfx('sfx-click'); document.getElementById('leaderboard-screen').classList.add('off'); }
+
+unlockAchievement('welcome');
+resetInactivityTimer();
+</script>
+</body>
+</html>
